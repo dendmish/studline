@@ -44,11 +44,11 @@ function save(name,value) {
 }
 const initial=read('tasks') ?? examples();
 save('tasks',initial);
-let local=initial, config=read('server') || {url:'',subjects:false};
+let local=initial, config=read('server') || {url:''};
 let tasks=config.url?[]:local, view='list', tab='all', order='date', query='', searchOpen=false;
 let month=monthStart(new Date()), selected='', connected=false, busy=false, loading=false, error='', timer;
 let dark=read('dark') || false;
-const supportsSubject=()=>!config.url || config.subjects;
+
 function toast(message) {
   clearTimeout(timer);
   $('#toast').textContent=message;
@@ -56,29 +56,35 @@ function toast(message) {
 }
 
 // Вся связь с FastAPI сосредоточена здесь. В деморежиме сеть не используется.
-async function request(path='',method='GET',body) {
+async function request(path='',method='GET',body,resource='/tasks') {
   const controller=new AbortController();
   const timeout=setTimeout(()=>controller.abort(),8000);
   try {
     const options={method,signal:controller.signal,cache:'no-store',credentials:'omit'};
     if(body) { options.headers={'Content-Type':'application/json'}; options.body=JSON.stringify(body); }
-    const response=await fetch(config.url+'/tasks'+path,options);
+    const response=await fetch(config.url+resource+path,options);
     if(!response.ok) {
-      const reasons={404:'Проверьте адрес API и путь /tasks.',405:'Сервер пока не поддерживает '+method+'.',422:'Проверьте формат полей задания и настройку «Предмет».'};
+      const reasons=resource==='/subjects'?{
+        404:path?'Предмет не найден. Обновите список.':'Справочник предметов недоступен.',
+        405:'Этот сервер ещё не поддерживает изменение предметов.',
+        409:'Предмет с таким названием уже существует.',
+        422:'Введите название от 1 до 60 символов.'
+      }:{404:'Проверьте адрес API и путь /tasks.',405:'Сервер пока не поддерживает '+method+'.',422:'Проверьте поля задания.'};
       throw new Error(`HTTP ${response.status}. ${reasons[response.status] || 'Сервер отклонил запрос.'}`);
     }
     if(method==='GET') return await response.json();
   } catch(e) {
     if(e.name==='AbortError') throw new Error('Время ожидания истекло. Обновите список перед повтором.');
     if(e instanceof TypeError) throw new Error('Нет связи с API. Проверьте адрес сервера и настройки CORS.');
-    if(e instanceof SyntaxError) throw new Error('Ожидался JSON со списком заданий.');
+    if(e instanceof SyntaxError) throw new Error('Ожидался список в формате JSON.');
     throw e;
   } finally { clearTimeout(timeout); }
 }
 async function loadTasks() {
-  if(!config.url){tasks=local; error=''; connected=false; render();return;}
+  if(!config.url){await loadCourses();tasks=local; error=''; connected=false; render();return;}
   loading=true; error=''; render();
   try {
+    await loadCourses();
     const list=await request();
     if(!Array.isArray(list) || new Set(list.map(t=>t?.id)).size!==list.length ||
       !list.every(t=>t && Number.isSafeInteger(t.id) && typeof t.title==='string' && typeof t.done==='boolean' &&
@@ -88,18 +94,24 @@ async function loadTasks() {
   } catch(e){error=e.message; connected=false;}
   finally {loading=false; render();}
 }
-async function change(method,id,values,message) {
+async function change(method,id,values,message,status) {
   if(busy || loading) return;
   busy=true;
   const submit=dialog.querySelector('[type=submit]');
   if(submit) submit.disabled=true;
   try {
+    const before=tasks.find(t=>t.id===id);
+    const previous=before && {...before};
     if(config.url) await request(id===null?'':'/'+id,method,values);
     else {
       if(method==='POST') local.push({...values,id:Date.now(),done:false});
       if(method==='PATCH') Object.assign(local.find(t=>t.id===id),values);
       if(method==='DELETE') local=local.filter(t=>t.id!==id);
       save('tasks',local);
+    }
+    if(previous) {
+      const next=status ?? (method==='DELETE'||values?.done!==undefined?'new':taskStatus(previous));
+      rememberStatus(previous,next,values);
     }
     dialog.close();
     if(method==='POST') {
@@ -139,16 +151,18 @@ function row(t) {
       <span class="task-title">${escapeHTML(t.title)}</span>
       ${t.subject?`<span class="tag color${courseColor(t.subject)}">${escapeHTML(t.subject)}</span>`:''}
     </button>
+    ${statusControl(t)}
     <time datetime="${day}" title="${dateLabel(day,true)}">${icon(state==='late'?'Clock3':'Calendar',15)}${when}</time>
     ${button('more','Ellipsis','Действия с заданием «'+t.title+'»','square more')}
   </li>`;
 }
 function renderList() {
   const list=listForView();
-  const filters=[['all','Все',list.length],['open','В работе',list.filter(t=>!t.done).length],['done','Готово',list.filter(t=>t.done).length]];
-  const shown=list.filter(t=>tab==='all'||(tab==='done')===t.done);
+  const filters=[['all','Все',list.length], ...Object.entries(labels).map(([v,label])=>
+    [v,v==='new'?'Новые':v==='done'?'Готово':label,list.filter(t=>taskStatus(t)===v).length])];
+  const shown=list.filter(t=>tab==='all'||tab===taskStatus(t));
   $('#tabs').innerHTML=filters.map(([k,label,n])=>`<button data-action="tab" data-key="${k}" aria-pressed="${tab===k}">${label}<span>${n}</span></button>`).join('');
-  $('#rows').innerHTML=shown.map(row).join('') || `<li class="empty">${icon('CalendarCheck2',36)}<b>${loading?'Загружаем задания…':error?'Список недоступен':query?'Ничего не найдено':selected?'На этот день заданий нет':tab==='done'?'Готовых заданий пока нет':tab==='open'?'Все задания выполнены':'Заданий пока нет'}</b>
+  $('#rows').innerHTML=shown.map(row).join('') || `<li class="empty">${icon('CalendarCheck2',36)}<b>${loading?'Загружаем задания…':error?'Список недоступен':query?'Ничего не найдено':selected?'На этот день заданий нет':tab==='done'?'Готовых заданий пока нет':tab!=='all'?'Нет заданий с этим статусом':'Заданий пока нет'}</b>
   ${loading||error?'':selected||query||tab!=='all'?'<button data-action="clear" class="link">Сбросить фильтры</button>':'<button data-action="new" class="link">Добавить задание</button>'}</li>`;
 }
 function taskPanel() {
@@ -162,6 +176,7 @@ function taskPanel() {
     ${searchOpen?`<div class="search">${icon('Search',17)}<input id="query" placeholder="Поиск заданий" aria-label="Поиск заданий" value="${escapeHTML(query)}">${button('search','X','Закрыть поиск')}</div>`:''}
     ${selected?`<div class="filter">${dateLabel(selected,true)}${button('clear','X','Показать все даты')}</div>`:''}
     <ul id="rows"></ul>
+    ${config.url?'<p class="status-note">Отметка «В работе» хранится только в этом браузере.</p>':''}
   </section>`;
 }
 function progress() {
@@ -199,15 +214,18 @@ function calendar(big=false) {
 }
 function render() {
   document.documentElement.classList.toggle('dark',dark);
-  $('#nav').innerHTML=[['list','Задания','ListChecks'],['calendar','Календарь','CalendarDays']].map(([k,label,img])=>
+  $('#nav').innerHTML=[['list','Задания','ListChecks'],['calendar','Календарь','CalendarDays'],['subjects','Предметы','BookOpen']].map(([k,label,img])=>
     `<button data-action="${k}" aria-pressed="${view===k}">${icon(img,20)}${label}</button>`).join('');
   $('#options').innerHTML=`${config.url?button('refresh','RotateCw','Обновить список'):''}
     <button class="source" data-action="settings" title="Источник данных">${icon(config.url?(connected?'Cloud':'WifiOff'):'Database',16)}${config.url?(loading?'Загрузка':connected?'API':'Нет связи'):'Деморежим'}${icon('ChevronDown',14)}</button>
     ${button('theme',dark?'Sun':'Moon',dark?'Светлая тема':'Тёмная тема')}`;
-  $('#page-title').textContent=view==='list'?'Мои задания':'Календарь';
-  $('#add').innerHTML=icon('Plus',21)+'Добавить задание';
-  $('#add').disabled=loading||busy||Boolean(config.url&&!connected);
-  $('#notice').innerHTML=error?`${icon('CircleAlert')}<span>${escapeHTML(error)}</span><button class="link" data-action="refresh">Обновить</button>`:volatile?'Браузер запретил сохранение. Данные могут исчезнуть при закрытии страницы.':'';
+  const subjectsView=view==='subjects';
+  const notice=subjectsView?courseError:error||courseError;
+  $('#page-title').textContent=subjectsView?'Предметы':view==='list'?'Мои задания':'Календарь';
+  $('#add').innerHTML=icon('Plus',21)+(subjectsView?'Добавить предмет':'Добавить задание');
+  $('#add').disabled=loading||busy||Boolean(config.url&&(subjectsView?courseError:!connected));
+  $('#notice').innerHTML=notice?`${icon('CircleAlert')}<span>${escapeHTML(notice)}</span><button class="link" data-action="refresh">Обновить</button>`:volatile?'Браузер запретил сохранение. Данные могут исчезнуть при закрытии страницы.':'';
+  if(subjectsView){ $('#view').innerHTML=subjectPanel(); return; }
   $('#view').innerHTML=view==='list'?`<div class="layout">${taskPanel()}<aside>${progress()}${calendar()}</aside></div>`:`${calendar(true)}${taskPanel()}`;
   renderList();
 }
@@ -226,10 +244,7 @@ function form(title,fields,submit,onSave,danger=false) {
   if(!dialog.open) dialog.showModal();
 }
 function edit(t) {
-  const subjects=[...new Set(tasks.map(x=>x.subject).filter(Boolean))].sort();
-  const field=supportsSubject()?`<label>Предмет <span>необязательно</span>
-    <input name="subject" maxlength="60" placeholder="Например, математика" list="courses" value="${escapeHTML(t?.subject??'')}"></label>
-    <datalist id="courses">${subjects.map(s=>`<option value="${escapeHTML(s)}"></option>`).join('')}</datalist>`:'';
+  const field=courseField(t);
   form(t?'Изменить задание':'Новое задание',`
     <label>Название<input autofocus required maxlength="200" name="title" placeholder="Что нужно сделать?" value="${escapeHTML(t?.title??'')}"></label>
     ${field}
@@ -237,7 +252,7 @@ function edit(t) {
     t?'Сохранить':'Добавить',data=>{
       const values={title:data.get('title').trim(),deadline:data.get('deadline')};
       if(!values.title){$('#form-error').textContent='Введите название задания.';return;}
-      if(supportsSubject()) values.subject=data.get('subject').trim();
+      values.subject=data.get('subject').trim();
       change(t?'PATCH':'POST',t?.id??null,values,t?'Изменения сохранены':'Задание добавлено');
     });
 }
@@ -249,7 +264,6 @@ function settings() {
     <label class="radio"><input type="radio" name="source" value="api" ${config.url?'checked':''}>Сервер FastAPI</label>
     <fieldset id="api-fields" ${config.url?'':'disabled'}>
       <label>Адрес API без /tasks<input type="url" name="url" required value="${escapeHTML(config.url||base)}"></label>
-      <label class="radio"><input type="checkbox" name="subjects" ${config.subjects?'checked':''}>Сервер поддерживает поле subject</label>
       <p>В этом режиме задания читаются и сохраняются только на выбранном сервере.</p>
     </fieldset>`,'Применить',data=>{
     let url='';
@@ -260,7 +274,7 @@ function settings() {
       }
       url=u.href.replace(/\/+$/,'');
     }
-    config={url,subjects:data.has('subjects')};
+    config={url};
     save('server',config); dialog.close(); resetFilters(); tasks=[]; connected=false; loadTasks();
   });
   dialog.querySelectorAll('[name=source]').forEach(r=>r.onchange=()=>$('#api-fields').disabled=r.value!=='api');
@@ -308,7 +322,12 @@ document.addEventListener('click',e=>{
     case 'refresh':return loadTasks();
     case 'settings':return settings();
     case 'close':return dialog.close();
-    case 'new':return edit(null);
+    case 'subjects':view='subjects';resetFilters();return loadTasks();
+    case 'rename-course':case 'remove-course': {
+      const c=courses.find(x=>x.id===Number(btn.closest('[data-course]').dataset.course));
+      return courseDialog(c,action==='remove-course');
+    }
+    case 'new':return view==='subjects'?courseDialog(null):edit(null);
     case 'edit':return edit(t);
     case 'sort':case 'more':return menu(btn,t);
     case 'date':case 'alphabet':order=action;break;
@@ -338,4 +357,3 @@ function updateDate() {
 }
 setInterval(updateDate,60000);
 window.addEventListener('focus',updateDate);
-loadTasks();

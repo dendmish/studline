@@ -194,3 +194,55 @@ main{padding-bottom:50px}
  .progress:before{width:91px}
  .meter{width:calc(100% - 86px)}
 }
+
+/* Справочник и статусы */
+.top{gap:40px}
+.course-head,.course{padding:21px 25px;border-bottom:1px solid var(--line)}
+.course{display:flex;align-items:center;gap:12px;padding-block:15px}
+.course:last-child{border:0}
+.course strong{flex:1;overflow-wrap:anywhere;font-weight:600}
+.course:hover{background:var(--hover)}
+.course [data-action=remove-course]:hover{color:var(--red)}
+.book{display:grid;place-items:center;width:39px;height:39px;border-radius:12px}
+select{font:inherit;color:inherit;background:var(--paper);cursor:pointer}
+label select{display:block;width:100%;border:1px solid var(--tick);border-radius:10px;height:44px;margin-top:7px;padding:0 10px;font-size:16px}
+.status-picker{max-width:100%;border:1px solid var(--line);border-radius:8px;font-size:13px;font-weight:550;padding:6px;min-width:0}
+.status-picker.new{background:var(--tint);color:var(--blue)}
+.status-picker.in_progress{background:#fff1d9;color:#97510a}
+.status-picker.done{background:#def7ee;color:#086b52}
+.status-note{padding:13px 20px;font-size:13px;border-top:1px solid var(--line)}
+#tabs{gap:17px}
+@media(min-width:721px){
+ .row{grid-template-columns:22px minmax(0,1fr) 114px 97px 34px;gap:11px}
+ time{justify-content:end}
+}
+@media(max-width:1050px){
+ .top{gap:18px}nav{gap:16px}#tabs{gap:11px}
+ .sort span,.sort svg:last-child{display:none}.sort{border:none}
+}
+@media(max-width:940px){
+ #tabs span{display:none}
+}
+@media(min-width:721px) and (max-width:850px){
+ nav svg{display:none}.top{gap:12px}nav{gap:10px;font-size:14px}
+}
+@media(max-width:720px){
+ .top{gap:0}nav{gap:6px}nav button{gap:5px;font-size:13px}
+ .row{grid-template-columns:21px minmax(0,1fr) auto 32px;gap:8px}
+ .row .details{grid-column:2/4}
+ .row .more{grid-column:4}
+ .status-picker{grid-column:3;grid-row:2;font-size:12px}
+ .course-head,.course{padding:15px;gap:6px}
+ .course strong{margin-left:5px}
+ #tabs{gap:12px}
+}
+@media(max-width:435px){
+ nav svg{display:none}#tabs{gap:9px}#tabs button{font-size:12px}
+ .tools button{width:24px}.toolbar{padding-inline:8px}
+ .row{grid-template-columns:20px minmax(0,1fr) auto 26px;gap:6px;padding-left:11px}
+ time{font-size:11px}
+}
+@media(max-width:365px){
+ #tabs{gap:5px}#tabs button{font-size:11px}
+ time svg{display:none}
+}
