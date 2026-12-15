@@ -4,6 +4,7 @@ from datetime import date
 from itertools import count
 from pydantic import BaseModel, ConfigDict, Field
 
+from routers.subjects import router as subject_router
 
 
 app = FastAPI(title="StudLine")
@@ -13,6 +14,9 @@ app.mount(
     StaticFiles(directory="frontend", html=True),
     name="ui"
 )
+app.include_router(subject_router)
+
+
 @app.get('/status')
 def app_status():
     return{"status": "Ok"}
