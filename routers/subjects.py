@@ -19,10 +19,14 @@ async def lifespan(app: FastAPI):
 router = APIRouter(prefix="/subjects", tags=["Subjects"], lifespan=lifespan)
 
 
-@router.post("", status_code=201)
-def create_subject(data: SubjectCreate, db: Session = Depends(get_db)) -> SubjectRead:
-    subject = Subject(name=data.name)
-    db.add(subject)
+def find_subject(subject_id: int, db: Session) -> Subject:
+    subject = db.get(Subject, subject_id)
+    if subject is None:
+        raise HTTPException(status_code=404, detail="Предмет не найден")
+    return subject
+
+
+def save_subject(db: Session, subject: Subject) -> SubjectRead:
     try:
         db.commit()
     except IntegrityError as exc:
@@ -32,7 +36,30 @@ def create_subject(data: SubjectCreate, db: Session = Depends(get_db)) -> Subjec
     return SubjectRead.model_validate(subject)
 
 
+@router.post("", status_code=201)
+def create_subject(data: SubjectCreate, db: Session = Depends(get_db)) -> SubjectRead:
+    subject = Subject(name=data.name)
+    db.add(subject)
+    return save_subject(db, subject)
+
+
 @router.get("")
 def get_subjects(db: Session = Depends(get_db)) -> list[SubjectRead]:
     subjects = db.scalars(select(Subject).order_by(Subject.id))
     return [SubjectRead.model_validate(subject) for subject in subjects]
+
+
+@router.patch("/{subject_id}")
+def rename_subject(
+    subject_id: int, data: SubjectCreate, db: Session = Depends(get_db)
+) -> SubjectRead:
+    subject = find_subject(subject_id, db)
+    subject.name = data.name
+    return save_subject(db, subject)
+
+
+@router.delete("/{subject_id}", status_code=204)
+def delete_subject(subject_id: int, db: Session = Depends(get_db)) -> None:
+    subject = find_subject(subject_id, db)
+    db.delete(subject)
+    db.commit()
