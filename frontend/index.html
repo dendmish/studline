@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>StudLine — Учебные задания</title>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="icons.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <header>
+    <div class="wrap top">
+      <a class="brand" href="#" aria-label="StudLine, к заданиям" data-action="home">
+        <svg width="37" height="37" viewBox="0 0 40 40" fill="none" aria-hidden="true">
+          <path d="M2 25 18 17Q20 16 22 17L38 25V30L22 38Q20 39 18 38L2 30Z" fill="#2847E8"/>
+          <path d="M2 20 18 12Q20 11 22 12L38 20V24L22 32Q20 33 18 32L2 24Z" fill="#8BA8FF"/>
+          <path d="M2 14 18 6Q20 5 22 6L38 14V18L22 26Q20 27 18 26L2 18Z" fill="#4163FE"/>
+          <path d="M2 14 18 5Q20 4 22 5L38 14 22 22Q20 23 18 22Z" fill="#597BFF"/>
+          <path d="M13 14 18 16.5 26 12" stroke="white" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>StudLine
+      </a>
+      <nav aria-label="Основное меню" id="nav"></nav>
+      <div id="options"></div>
+    </div>
+  </header>
+  <main class="wrap">
+    <div class="heading">
+      <h1 id="page-title">Мои задания</h1>
+      <button class="primary" data-action="new" id="add"></button>
+    </div>
+    <div role="alert" id="notice"></div>
+    <div id="view"></div>
+  </main>
+  <dialog id="modal" aria-labelledby="modal-heading"></dialog>
+  <div id="toast" role="status"></div>
+  <noscript>Для работы StudLine включите JavaScript в браузере.</noscript>
+</body>
+</html>
