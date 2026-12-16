@@ -1,0 +1,20 @@
+[Unit]
+Description=StudLine FastAPI
+After=network.target
+
+[Service]
+User=studline
+Group=studline
+WorkingDirectory=/opt/studline/app
+ExecStart=/opt/studline/venv/bin/python -B -m uvicorn main:app --host 127.0.0.1 --port 8000 --workers 1
+Restart=on-failure
+RestartSec=3
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/opt/studline/app
+
+[Install]
+WantedBy=multi-user.target
