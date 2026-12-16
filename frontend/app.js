@@ -63,14 +63,28 @@ async function request(path='',method='GET',body,resource='/tasks') {
     const options={method,signal:controller.signal,cache:'no-store',credentials:'omit'};
     if(body) { options.headers={'Content-Type':'application/json'}; options.body=JSON.stringify(body); }
     const response=await fetch(config.url+resource+path,options);
-    if(!response.ok) {
-      const reasons=resource==='/subjects'?{
-        404:path?'Предмет не найден. Обновите список.':'Справочник предметов недоступен.',
-        405:'Этот сервер ещё не поддерживает изменение предметов.',
-        409:'Предмет с таким названием уже существует.',
-        422:'Введите название от 1 до 60 символов.'
-      }:{404:'Проверьте адрес API и путь /tasks.',405:'Сервер пока не поддерживает '+method+'.',422:'Проверьте поля задания.'};
-      throw new Error(`HTTP ${response.status}. ${reasons[response.status] || 'Сервер отклонил запрос.'}`);
+    // Обработка ошибок API
+    if (!response.ok) {
+      const reasons = resource === '/subjects' ? {
+        404: 'Предмет не найден. Обновите список.',
+        409: method === 'DELETE'
+          ? 'Сначала перенесите задания этого предмета.'
+          : 'Предмет с таким названием уже существует.',
+        422: 'Введите название от 1 до 60 символов.'
+      } : {
+        404: 'Задание или предмет не найден. Обновите список.',
+        422: 'Проверьте поля задания.'
+      };
+
+      const body = await response.json().catch(() => null);
+
+      const message = response.status === 404 &&
+        typeof body?.detail === 'string' &&
+        body.detail !== 'Not Found'
+        ? body.detail
+        : reasons[response.status] || 'Сервер отклонил запрос.';
+
+      throw new Error(`HTTP ${response.status}. ${message}`);
     }
     if(method==='GET') return await response.json();
   } catch(e) {
@@ -80,19 +94,53 @@ async function request(path='',method='GET',body,resource='/tasks') {
     throw e;
   } finally { clearTimeout(timeout); }
 }
+// Загрузка заданий из API или деморежима
 async function loadTasks() {
-  if(!config.url){await loadCourses();tasks=local; error=''; connected=false; render();return;}
-  loading=true; error=''; render();
+  if (!config.url) {
+    await loadCourses();
+    tasks = local;
+    error = '';
+    connected = false;
+    render();
+    return;
+  }
+
+  loading = true;
+  error = '';
+  render();
+
   try {
     await loadCourses();
-    const list=await request();
-    if(!Array.isArray(list) || new Set(list.map(t=>t?.id)).size!==list.length ||
-      !list.every(t=>t && Number.isSafeInteger(t.id) && typeof t.title==='string' && typeof t.done==='boolean' &&
-        typeof t.deadline==='string' && key(parse(t.deadline))===t.deadline && (t.subject==null || typeof t.subject==='string')))
-      throw new Error('Ожидается массив заданий с полями id, title, deadline и done.');
-    tasks=list; connected=true;
-  } catch(e){error=e.message; connected=false;}
-  finally {loading=false; render();}
+    const list = await request();
+
+    // Проверяем формат полученных заданий
+    if (
+      !Array.isArray(list) ||
+      new Set(list.map(t => t?.id)).size !== list.length ||
+      !list.every(t =>
+        t &&
+        Number.isSafeInteger(t.id) &&
+        typeof t.title === 'string' &&
+        Number.isSafeInteger(t.subject_id) &&
+        Object.hasOwn(labels, t.status) &&
+        typeof t.deadline === 'string' &&
+        key(parse(t.deadline)) === t.deadline
+      )
+    ) {
+      throw new Error('Сервер вернул неверный формат заданий.');
+    }
+
+    tasks = list;
+    syncTaskLabels();
+    connected = true;
+
+  } catch (e) {
+    error = e.message;
+    connected = false;
+  } finally {
+    loading = false;
+    render();
+  }
 }
 async function change(method,id,values,message,status) {
   if(busy || loading) return;
@@ -109,9 +157,15 @@ async function change(method,id,values,message,status) {
       if(method==='DELETE') local=local.filter(t=>t.id!==id);
       save('tasks',local);
     }
-    if(previous) {
-      const next=status ?? (method==='DELETE'||values?.done!==undefined?'new':taskStatus(previous));
-      rememberStatus(previous,next,values);
+       // Сохраняем статус в браузере только в деморежиме
+    if (previous && !config.url) {
+      const next = status ?? (
+        method === 'DELETE' || values?.done !== undefined
+          ? 'new'
+          : taskStatus(previous)
+      );
+
+      rememberStatus(previous, next, values);
     }
     dialog.close();
     if(method==='POST') {
@@ -176,7 +230,6 @@ function taskPanel() {
     ${searchOpen?`<div class="search">${icon('Search',17)}<input id="query" placeholder="Поиск заданий" aria-label="Поиск заданий" value="${escapeHTML(query)}">${button('search','X','Закрыть поиск')}</div>`:''}
     ${selected?`<div class="filter">${dateLabel(selected,true)}${button('clear','X','Показать все даты')}</div>`:''}
     <ul id="rows"></ul>
-    ${config.url?'<p class="status-note">Отметка «В работе» хранится только в этом браузере.</p>':''}
   </section>`;
 }
 function progress() {
@@ -243,18 +296,66 @@ function form(title,fields,submit,onSave,danger=false) {
   };
   if(!dialog.open) dialog.showModal();
 }
+// Создание и редактирование задания
 function edit(t) {
-  const field=courseField(t);
-  form(t?'Изменить задание':'Новое задание',`
-    <label>Название<input autofocus required maxlength="200" name="title" placeholder="Что нужно сделать?" value="${escapeHTML(t?.title??'')}"></label>
+  // Проверяем наличие предметов в режиме API
+  if (config.url && !courses.length) {
+    view = 'subjects';
+    resetFilters();
+    render();
+
+    if (!courseError) {
+      toast('Сначала добавьте предмет.');
+    }
+
+    return;
+  }
+
+  const field = courseField(t);
+
+  form(
+    t ? 'Изменить задание' : 'Новое задание',
+    `
+    <label>Название
+      <input autofocus required maxlength="200" name="title"
+        placeholder="Что нужно сделать?"
+        value="${escapeHTML(t?.title ?? '')}">
+    </label>
+
     ${field}
-    <label>Срок сдачи<input name="deadline" type="date" min="0001-01-01" max="9999-12-31" required value="${t?.deadline||selected||today()}"></label>`,
-    t?'Сохранить':'Добавить',data=>{
-      const values={title:data.get('title').trim(),deadline:data.get('deadline')};
-      if(!values.title){$('#form-error').textContent='Введите название задания.';return;}
-      values.subject=data.get('subject').trim();
-      change(t?'PATCH':'POST',t?.id??null,values,t?'Изменения сохранены':'Задание добавлено');
-    });
+
+    <label>Срок сдачи
+      <input name="deadline" type="date"
+        min="0001-01-01" max="9999-12-31"
+        required value="${t?.deadline || selected || today()}">
+    </label>`,
+    t ? 'Сохранить' : 'Добавить',
+    data => {
+      const values = {
+        title: data.get('title').trim(),
+        deadline: data.get('deadline')
+      };
+
+      if (!values.title) {
+        $('#form-error').textContent = 'Введите название задания.';
+        return;
+      }
+
+      // В режиме API передаём ID предмета
+      if (config.url) {
+        values.subject_id = Number(data.get('subject_id'));
+      } else {
+        values.subject = data.get('subject').trim();
+      }
+
+      change(
+        t ? 'PATCH' : 'POST',
+        t?.id ?? null,
+        values,
+        t ? 'Изменения сохранены' : 'Задание добавлено'
+      );
+    }
+  );
 }
 function settings() {
   const base=location.protocol.startsWith('http')?location.origin:'http://127.0.0.1:8000';
@@ -335,7 +436,15 @@ document.addEventListener('click',e=>{
     case 'search':
       searchOpen=!searchOpen;query='';render();$('#query')?.focus();return;
     case 'clear':resetFilters();break;
-    case 'toggle':return change('PATCH',t.id,{done:!t.done},t.done?'Задание возвращено в работу':'Задание выполнено');
+        // Изменение статуса через галочку выполнения
+    case 'toggle': {
+      const values = config.url
+        ? {status: t.done ? 'new' : 'done'}
+        : {done: !t.done};
+
+      return change('PATCH', t.id, values,
+        t.done ? 'Задание снова в новых' : 'Задание выполнено');
+    }
     case 'delete':
       return form('Удалить задание?',`<p class="question">«${escapeHTML(t.title)}»</p><p>Это действие нельзя отменить.</p>`,'Удалить',()=>change('DELETE',t.id,null,'Задание удалено'),true);
     case 'prev':case 'next':
