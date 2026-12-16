@@ -2,7 +2,7 @@ from datetime import date
 from typing import Annotated
 from enum import Enum
 
-from pydantic import BaseModel, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 class TaskCreate(BaseModel):
     title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
@@ -17,3 +17,13 @@ class TaskStatus(str, Enum):
 class TaskRead(TaskCreate):
     id: int
     status: TaskStatus
+
+
+class SubjectCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
+
+
+class SubjectRead(SubjectCreate):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
