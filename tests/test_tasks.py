@@ -1,3 +1,5 @@
+from datetime import date, timedelta
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -144,3 +146,21 @@ def test_create_task_invalid_deadline(client: TestClient, subject_id: int):
     response = client.post("/tasks", json={"title": "Подготовиться к экзамену", "subject_id": subject_id, "deadline": "2026-02-30"})
 
     assert response.status_code == 422
+
+
+def test_overdue_task(client: TestClient, subject_id: int):
+    yesterday = date.today() - timedelta(days=1)
+
+    response = client.post("/tasks", json={"title": "Сдать домашнее задание", "subject_id": subject_id, "deadline": yesterday.isoformat()})
+
+    assert response.status_code == 201
+    assert response.json()["is_overdue"] is True
+
+
+def test_completed_task_is_not_overdue(client: TestClient, task: dict):
+    yesterday = date.today() - timedelta(days=1)
+
+    response = client.patch(f"/tasks/{task['id']}", json={"deadline": yesterday.isoformat(), "status": "done"})
+
+    assert response.status_code == 200
+    assert response.json()["is_overdue"] is False
