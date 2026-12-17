@@ -8,7 +8,7 @@
 
 ## Быстрый запуск
 
-Нужны Git и Python 3.12 или 3.13. На Ubuntu 24.04 установите их командой `sudo apt install git python3 python3-venv`. В Linux или macOS выполните следующие команды.
+Нужны Git и Python 3.12 или 3.13. На Ubuntu 26.04 установите их командой `sudo apt install git python3 python3-venv`. В Linux или macOS выполните следующие команды.
 
 ```bash
 git clone https://github.com/dendmish/studline.git
