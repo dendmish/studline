@@ -164,3 +164,8 @@ def test_completed_task_is_not_overdue(client: TestClient, task: dict):
 
     assert response.status_code == 200
     assert response.json()["is_overdue"] is False
+
+def test_create_task_extra_field(client: TestClient, subject_id: int):
+    response = client.post("/tasks", json={"title": "Подготовиться к экзамену", "subject_id": subject_id, "deadline": "2026-12-25", "unknown_field": "test"})
+
+    assert response.status_code == 422

@@ -1,12 +1,11 @@
 from datetime import date
-from typing import Annotated
-
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, computed_field
-
 from task_rules import TaskStatus, is_overdue
+from pydantic import BaseModel, ConfigDict, Field, computed_field
 
 class TaskCreate(BaseModel):
-    title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
+
+    title: str = Field(min_length=1, max_length=200)
     subject_id: int = Field(gt=0)
     deadline: date
 
@@ -29,8 +28,8 @@ class TaskUpdate(BaseModel):
     status: TaskStatus | None = None 
 
 class SubjectCreate(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
+    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
+    name: str = Field(min_length=1, max_length=60)
 
 
 class SubjectRead(SubjectCreate):
