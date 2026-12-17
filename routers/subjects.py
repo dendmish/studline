@@ -61,5 +61,13 @@ def rename_subject(
 @router.delete("/{subject_id}", status_code=204)
 def delete_subject(subject_id: int, db: Session = Depends(get_db)) -> None:
     subject = find_subject(subject_id, db)
-    db.delete(subject)
-    db.commit()
+
+    try:
+        db.delete(subject)
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail="Нельзя удалить предмет, пока к нему привязаны задания"
+        ) from exc
