@@ -195,10 +195,17 @@ function courseColor(subject) {
   const colors={'Математика':0,'Программирование':1,'Физика':2,'Английский язык':3,'Базы данных':4};
   return Object.hasOwn(colors,subject)?colors[subject]:[...subject].reduce((n,c)=>n+c.charCodeAt(0),0)%5;
 }
+function isOverdue(t) {
+  if (config.url && typeof t.is_overdue === 'boolean') {
+    return t.is_overdue;
+  }
+
+  return !t.done && t.deadline < today();
+}
 function row(t) {
   const day=t.deadline, now=today(), next=key(shift(new Date(),1));
   const when=day===now?'Сегодня':day===next?'Завтра':day===key(shift(new Date(),-1))?'Вчера':dateLabel(day);
-  const state=t.done?'finished':day<now?'late':day===now?'due':'';
+  const state=t.done?'finished':isOverdue(t)?'late':day===now?'due':'';
   return `<li class="row ${state}" data-id="${t.id}">
     <button class="box" role="checkbox" aria-checked="${t.done}" aria-label="Статус задания «${escapeHTML(t.title)}»" data-action="toggle">${t.done?icon('Check',15):''}</button>
     <button class="details" data-action="edit">
@@ -255,7 +262,7 @@ function calendar(big=false) {
   let html=['Пн','Вт','Ср','Чт','Пт','Сб','Вс'].map(d=>'<span>'+d+'</span>').join('');
   for(let i=0;i<cells;i++){
     const d=shift(start,i), k=key(d), list=groups.get(k)||[], active=list.filter(t=>!t.done);
-    const cls=[k===today()?'today':'',k===selected?'picked':'',month.getMonth()!==d.getMonth()?'muted':'',active.length?(k<today()?'overdue':'pending'):list.length?'complete':''].join(' ');
+    const cls=[k===today()?'today':'',k===selected?'picked':'',month.getMonth()!==d.getMonth()?'muted':'',active.length?(active.some(isOverdue)?'overdue':'pending'):list.length?'complete':''].join(' ');
     const labels=big?list.slice(0,2).map(t=>`<small class="${t.done?'crossed':''} color${courseColor(t.subject||'')}">${escapeHTML(t.title)}</small>`).join('')+(list.length>2?`<em>+${list.length-2}</em>`:''):'';
     html+=`<button data-action="day" data-date="${k}" aria-pressed="${selected===k}" aria-label="${dateLabel(k,true)}, заданий ${list.length}" class="${cls}"><span>${d.getDate()}</span>${labels}</button>`;
   }
@@ -462,7 +469,15 @@ document.addEventListener('click',e=>{
 });
 let lastDate=today();
 function updateDate() {
-  if(lastDate!==today()){lastDate=today();render();}
+  if (lastDate !== today()) {
+    lastDate = today();
+
+    if (config.url) {
+      loadTasks();
+    } else {
+      render();
+    }
+  }
 }
 setInterval(updateDate,60000);
 window.addEventListener('focus',updateDate);
