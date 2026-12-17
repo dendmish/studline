@@ -1,4 +1,4 @@
-"""Run against a demo instance only. Restart clears in-memory tasks."""
+"""Run against a demo instance only. Checks both tables after a service restart."""
 import json
 import subprocess
 import time
@@ -17,6 +17,10 @@ def api(path, method="GET", body=None):
 def verify(restart):
     name = "demo-" + uuid.uuid4().hex
     subject = api("/subjects", "POST", {"name": name})
+    task = api("/tasks", "POST", {"title": name, "subject_id": subject["id"],
+                                  "deadline": "2026-12-17"})
+    path = "/tasks/" + str(task["id"])
+    updated = api(path, "PATCH", {"status": "in_progress"})
     restart()
     for _ in range(25):
         try:
@@ -26,6 +30,9 @@ def verify(restart):
             time.sleep(0.5)
     if subject not in api("/subjects"):
         raise RuntimeError("После перезапуска предмет не найден с прежним ID")
+    if updated["status"] != "in_progress" or api(path) != updated:
+        raise RuntimeError("Задание или статус не сохранились")
+    api(path, "DELETE")
     api("/subjects/" + str(subject["id"]), "DELETE")
     print("SQLite OK", subject["id"])
 
